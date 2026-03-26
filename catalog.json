@@ -1,0 +1,40 @@
+{
+  "products": [
+    {
+      "id": "1",
+      "name": "Layered Multicolor Kundan Bridal Choker",
+      "category": "necklace",
+      "image": "necklace_kundan_layered_multicolor_bridal_001.png"
+    },
+    {
+      "id": "2",
+      "name": "Polki Pearl Choker with Red Center Stone",
+      "category": "necklace",
+      "image": "necklace_polki_pearl_redcenter_choker_001.png"
+    },
+    {
+      "id": "3",
+      "name": "Polki Fan-Shaped Drop Earring",
+      "category": "earring",
+      "image": "earring_polki_fan_drop_gold_001.png"
+    },
+    {
+      "id": "4",
+      "name": "Minimal Layered Diamond Drop Necklace",
+      "category": "necklace",
+      "image": "necklace_diamond_layered_drop_minimal_001.png"
+    },
+    {
+      "id": "5",
+      "name": "Green & White Kundan Bridal Necklace",
+      "category": "necklace",
+      "image": "necklace_kundan_greenwhite_bridal_001.png"
+    },
+    {
+      "id": "6",
+      "name": "Modern Diamond Swirl Stud Earring",
+      "category": "earring",
+      "image": "earring_diamond_swirl_stud_001.png"
+    }
+  ]
+}

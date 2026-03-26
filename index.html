@@ -1,0 +1,1782 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Virtual Jewelry Try-On</title>
+    <!-- 
+      Run using: python -m http.server 8000
+      Open http://localhost:8000
+    -->
+    <style>
+        :root {
+            --gold: #D4AF37;
+            --dark: #121212;
+            --panel: #1E1E1E;
+            --text: #F5F5F5;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--dark);
+            color: var(--text);
+            font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+            overflow: hidden;
+            display: flex;
+            height: 100vh;
+        }
+
+        #canvas-container {
+            flex-grow: 1;
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background-color: #000;
+        }
+
+        video {
+            display: none;
+        }
+
+        canvas {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+        }
+
+        #ui-panel {
+            width: 320px;
+            flex-shrink: 0;
+            background-color: var(--panel);
+            padding: 20px;
+            box-sizing: border-box;
+            overflow-y: auto;
+            border-left: 1px solid #333;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            transition: margin-right 0.3s ease;
+        }
+
+        #ui-panel.minimized {
+            margin-right: -320px;
+        }
+
+        h1 {
+            color: var(--gold);
+            font-size: 1.5rem;
+            margin-top: 0;
+            margin-bottom: 10px;
+            text-align: center;
+            font-weight: 300;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+        }
+
+        .panel-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .panel-header h1 {
+            margin: 0;
+            text-align: left;
+        }
+
+        .icon-btn {
+            background: transparent;
+            border: none;
+            color: #888;
+            font-size: 1.2rem;
+            cursor: pointer;
+            padding: 5px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 4px;
+        }
+
+        .icon-btn:hover {
+            color: var(--text);
+            background-color: #333;
+        }
+
+        .floating-btn {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background-color: var(--panel);
+            color: var(--text);
+            border: 1px solid #444;
+            border-radius: 4px;
+            padding: 8px 12px;
+            cursor: pointer;
+            z-index: 100;
+            font-size: 0.9rem;
+            display: none;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+            transition: background-color 0.2s;
+        }
+
+        .floating-btn:hover {
+            background-color: #333;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        label {
+            font-size: 0.85rem;
+            color: #AAA;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        input[type="file"],
+        select,
+        button {
+            background-color: #2A2A2A;
+            color: var(--text);
+            border: 1px solid #444;
+            padding: 10px;
+            border-radius: 4px;
+            font-family: inherit;
+            font-size: 0.9rem;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        button {
+            background-color: var(--gold);
+            color: var(--dark);
+            font-weight: bold;
+            border: none;
+        }
+
+        button:hover {
+            background-color: #F3C644;
+        }
+
+        button.secondary {
+            background-color: #333;
+            color: var(--text);
+            border: 1px solid #555;
+        }
+
+        button.secondary:hover {
+            background-color: #444;
+        }
+
+        input[type="range"] {
+            accent-color: var(--gold);
+        }
+
+        .status {
+            padding: 10px;
+            border-radius: 4px;
+            font-size: 0.85rem;
+            text-align: center;
+            background-color: #333;
+        }
+
+        .status.error {
+            background-color: #521818;
+            color: #FFB4B4;
+        }
+
+        .status.success {
+            background-color: #185220;
+            color: #B4FFC0;
+        }
+
+        .instructions {
+            font-size: 0.8rem;
+            color: #888;
+            line-height: 1.4;
+            background: #111;
+            padding: 10px;
+            border-radius: 4px;
+            border: 1px solid #222;
+        }
+
+        #loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: var(--gold);
+            font-size: 1.2rem;
+            letter-spacing: 2px;
+            display: none;
+            text-transform: uppercase;
+        }
+
+        .accordion-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background-color: #2A2A2A;
+            padding: 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 0.9rem;
+            user-select: none;
+            margin-bottom: 5px;
+        }
+
+        .accordion-header:hover {
+            background-color: #333;
+        }
+
+        .accordion-content {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            padding: 5px 0 10px 0;
+            display: none;
+        }
+
+        .accordion-content.active {
+            display: flex;
+        }
+
+        .chevron {
+            transition: transform 0.3s ease;
+            display: inline-block;
+        }
+
+        .chevron.open {
+            transform: rotate(180deg);
+        }
+
+        * {
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+        }
+
+        #canvas-container {
+            -webkit-overflow-scrolling: touch;
+        }
+
+        #catalog-panel {
+            display: none;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        #catalog-panel.active {
+            display: flex;
+        }
+
+        .catalog-filters {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
+        .filter-btn {
+            background: #2A2A2A;
+            color: #AAA;
+            border: 1px solid #444;
+            padding: 5px 10px;
+            border-radius: 20px;
+            font-size: 0.75rem;
+            cursor: pointer;
+            transition: all 0.2s;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .filter-btn.active {
+            background: var(--gold);
+            color: var(--dark);
+            border-color: var(--gold);
+            font-weight: bold;
+        }
+
+        .catalog-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+        }
+
+        .catalog-item {
+            background: #1A1A1A;
+            border: 1px solid #333;
+            border-radius: 6px;
+            overflow: hidden;
+            cursor: pointer;
+            transition: all 0.2s;
+            position: relative;
+        }
+
+        .catalog-item:hover {
+            border-color: var(--gold);
+        }
+
+        .catalog-item.selected {
+            border-color: var(--gold);
+            box-shadow: 0 0 0 2px var(--gold);
+        }
+
+        .catalog-item img {
+            width: 100%;
+            aspect-ratio: 1;
+            object-fit: contain;
+            background: #111;
+            padding: 8px;
+            box-sizing: border-box;
+            display: block;
+        }
+
+        .catalog-item-name {
+            font-size: 0.7rem;
+            color: #CCC;
+            padding: 6px 8px;
+            line-height: 1.3;
+            text-align: center;
+        }
+
+        .catalog-empty {
+            color: #555;
+            font-size: 0.8rem;
+            text-align: center;
+            padding: 20px;
+        }
+    </style>
+    <!-- MediaPipe Face Mesh -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js"
+        crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"
+        crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+    <!-- MediaPipe Hands -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/selfie_segmentation.js"
+        crossorigin="anonymous"></script>
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
+
+</head>
+
+<body>
+    <div id="canvas-container">
+        <video id="input_video" autoplay playsinline></video>
+        <canvas id="output_canvas"></canvas>
+        <div id="loading">Loading Models...</div>
+        <button id="btn-toggle-panel" class="floating-btn" title="Open Settings">⚙️ Settings</button>
+    </div>
+    <div id="ui-panel">
+        <div class="panel-header">
+            <h1>Showroom AR</h1>
+            <button id="btn-close-panel" class="icon-btn" title="Minimize Panel">✕</button>
+        </div>
+
+        <div class="control-group">
+            <div id="status-msg" class="status">Press Start Camera to begin</div>
+        </div>
+
+        <div class="control-group">
+            <button id="btn-start">Start Camera</button>
+            <button id="btn-stop" class="secondary">Stop Camera</button>
+            <button id="btn-screenshot" class="secondary" style="margin-top: 5px;">📸 Save Try-On Photo</button>
+        </div>
+
+        <div class="accordion">
+            <div class="accordion-header" onclick="toggleAccordion('upload-section')">
+                <span>Upload & Category</span>
+                <span class="chevron open" id="upload-chevron">▼</span>
+            </div>
+            <div class="accordion-content active" id="upload-section">
+                <div class="control-group">
+                    <label for="jewelry-upload">Upload Jewelry (PNG/JPG)</label>
+                    <input type="file" id="jewelry-upload" accept="image/png, image/jpeg">
+                    <div id="upload-status" style="font-size: 0.8rem; color: #888; margin-top: 5px;"></div>
+                </div>
+
+                <div class="control-group">
+                    <label for="category">Category</label>
+                    <select id="category">
+                        <option value="earring">Earring</option>
+                        <option value="necklace">Necklace</option>
+                        <option value="bracelet">Bracelet</option>
+                        <option value="ring">Ring</option>
+                    </select>
+                </div>
+
+                <div class="control-group">
+                    <label for="neck-style">Neck Style</label>
+                    <select id="neck-style">
+                        <option value="necklace">Necklace</option>
+                        <option value="choker">Choker</option>
+                    </select>
+                </div>
+
+                <div class="control-group">
+                    <label for="metal-type">Metal Type</label>
+                    <select id="metal-type">
+                        <option value="gold">Gold</option>
+                        <option value="silver">Silver</option>
+                        <option value="rosegold">Rose Gold</option>
+                        <option value="none">No Enhancement</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="accordion">
+            <div class="accordion-header" onclick="toggleAccordion('catalog-section')">
+                <span>✦ Catalog</span>
+                <span class="chevron" id="catalog-chevron">▼</span>
+            </div>
+            <div class="accordion-content" id="catalog-section">
+                <div id="catalog-panel" class="active">
+                    <div class="catalog-filters">
+                        <button class="filter-btn active" data-filter="all">All</button>
+                        <button class="filter-btn" data-filter="necklace">Necklace</button>
+                        <button class="filter-btn" data-filter="earring">Earring</button>
+                        <button class="filter-btn" data-filter="bracelet">Bracelet</button>
+                        <button class="filter-btn" data-filter="ring">Ring</button>
+                    </div>
+                    <div class="catalog-grid" id="catalog-grid">
+                        <div class="catalog-empty">Loading catalog...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="accordion">
+            <div class="accordion-header" onclick="toggleAccordion('adjust-section')">
+                <span>Adjustments</span>
+                <span class="chevron open" id="adjust-chevron">▼</span>
+            </div>
+            <div class="accordion-content active" id="adjust-section">
+                <div class="control-group">
+                    <label>Size Override</label>
+                    <input type="range" id="slider-size" min="0.1" max="3" step="0.1" value="1">
+                </div>
+
+                <div class="control-group">
+                    <label>Offset X</label>
+                    <input type="range" id="slider-x" min="-1" max="1" step="0.05" value="0">
+                </div>
+
+                <div class="control-group">
+                    <label>Offset Y</label>
+                    <input type="range" id="slider-y" min="-1" max="1" step="0.05" value="0">
+                </div>
+
+                <div class="control-group">
+                    <label>Auto Adjust</label>
+                    <div id="auto-adjust-status"
+                        style="font-size: 0.8rem; color: #888; background: #111; padding: 8px 10px; border-radius: 4px; border: 1px solid #222;">
+                        Active — tracking neck landmarks
+                    </div>
+                </div>
+
+                <div class="control-group">
+                    <button id="btn-reset" class="secondary">Reset Adjustments</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="instructions">
+            <strong>Instructions:</strong><br>
+            1. Start the camera and allow permissions.<br>
+            2. Upload a jewelry image (transparent PNG recommended).<br>
+            3. Select the correct category.<br>
+            4. Adjust size and offsets as needed.
+        </div>
+    </div>
+
+    <script type="module">
+
+        // --- State & Configuration ---
+        const state = {
+            isRunning: false,
+            category: 'earring',
+            neckStyle: 'necklace',
+            metalType: 'gold',
+            curvatureStrength: 0.08,
+            size: 1,
+            offsetX: 0,
+            offsetY: 0,
+            textureLoaded: false,
+            faceDetected: false,
+            handDetected: false,
+            videoWidth: 640,
+            videoHeight: 480,
+            catalogProducts: [],
+            selectedProductId: null,
+            activeFilter: 'all'
+        };
+
+        // Smoothing factor for linear interpolation
+        const LERP_FACTOR = 0.08;
+
+        const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+        const TARGET_FPS = isMobile ? 24 : 60;
+        const FRAME_INTERVAL = 1000 / TARGET_FPS;
+        const MEDIAPIPE_SKIP = isMobile ? 3 : 2;
+        let lastFrameTime = 0;
+
+        const smoothedLandmarks = {};
+        // Necklace calibration — averages faceHeight over first 30 frames
+        // to get a stable chest offset that does not jitter with landmark noise
+        const CALIBRATION_FRAMES = 30;
+        let calibrationSamples = [];
+        let calibratedFaceHeight = null;
+        let calibratedNeckWidth = null;
+        function getSmoothedLandmark(id, rawX, rawY) {
+            if (!smoothedLandmarks[id]) {
+                smoothedLandmarks[id] = { x: rawX, y: rawY };
+            }
+            smoothedLandmarks[id].x += (rawX - smoothedLandmarks[id].x) * LERP_FACTOR;
+            smoothedLandmarks[id].y += (rawY - smoothedLandmarks[id].y) * LERP_FACTOR;
+            return smoothedLandmarks[id];
+        }
+
+        const SHOULDER_BUFFER_SIZE = 12;
+        const shoulderBuffer = [];
+        let shoulderConfidence = 0.0;
+        const smoothedShoulderMid = { x: 0.5, y: 0.7 };
+        const smoothedShoulderWidth = { v: 0.4 };
+
+        // --- DOM Elements ---
+        const videoElement = document.getElementById('input_video');
+        const canvasElement = document.getElementById('output_canvas');
+        const statusMsg = document.getElementById('status-msg');
+        const loadingMsg = document.getElementById('loading');
+
+        // UI Controls
+        const btnStart = document.getElementById('btn-start');
+        const btnStop = document.getElementById('btn-stop');
+        const uploadInput = document.getElementById('jewelry-upload');
+        const categorySelect = document.getElementById('category');
+        const sliderSize = document.getElementById('slider-size');
+        const sliderX = document.getElementById('slider-x');
+        const sliderY = document.getElementById('slider-y');
+        const btnReset = document.getElementById('btn-reset');
+        const uiPanel = document.getElementById('ui-panel');
+        const btnTogglePanel = document.getElementById('btn-toggle-panel');
+        const btnClosePanel = document.getElementById('btn-close-panel');
+
+        // --- Three.js Setup ---
+        const scene = new THREE.Scene();
+
+        // Use OrthographicCamera to match MediaPipe's normalized coordinates (0 to 1)
+        // Left: 0, Right: 1, Top: 0, Bottom: 1
+        const camera = new THREE.OrthographicCamera(0, 1, 1, 0, 0.1, 100);
+        camera.position.z = 10;
+
+        const renderer = new THREE.WebGLRenderer({ canvas: canvasElement, alpha: true, antialias: true });
+
+        if (isMobile) {
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.powerPreference = 'high-performance';
+        } else {
+            renderer.setPixelRatio(window.devicePixelRatio);
+        }
+
+        const lightSampleCanvas = document.createElement('canvas');
+        lightSampleCanvas.width = 32;
+        lightSampleCanvas.height = 32;
+        const lightSampleCtx = lightSampleCanvas.getContext('2d');
+        let smoothedBrightness = 0.5;
+        let smoothedWarmth = 0.0;
+
+        // Video Background Texture
+        const videoTexture = new THREE.VideoTexture(videoElement);
+        videoTexture.minFilter = THREE.LinearFilter;
+        videoTexture.magFilter = THREE.LinearFilter;
+
+        const bgGeometry = new THREE.PlaneGeometry(1, 1);
+        const bgMaterial = new THREE.MeshBasicMaterial({ map: videoTexture, depthWrite: false, side: THREE.DoubleSide });
+        const bgMesh = new THREE.Mesh(bgGeometry, bgMaterial);
+        bgMesh.position.set(0.5, 0.5, -1); // Center of orthographic view
+        bgMesh.scale.set(-1, 1, 1); // Mirror X only for selfie mode
+        scene.add(bgMesh);
+
+        function buildEnvScene() {
+            const s = new THREE.Scene();
+            s.add(new THREE.Mesh(
+                new THREE.SphereGeometry(12, 16, 8),
+                new THREE.MeshStandardMaterial({ side: THREE.BackSide, color: 0x111111, roughness: 1, metalness: 0 })
+            ));
+            function addPanel(color, intensity, px, py, pz, rx, ry) {
+                const m = new THREE.Mesh(
+                    new THREE.PlaneGeometry(6, 6),
+                    new THREE.MeshStandardMaterial({ emissive: new THREE.Color(color), emissiveIntensity: intensity, side: THREE.FrontSide, roughness: 1, metalness: 0 })
+                );
+                m.position.set(px, py, pz); m.rotation.set(rx, ry, 0); s.add(m);
+            }
+            addPanel(0xfff8f0, 1.4,  0,  8,  0, -Math.PI/2, 0);
+            addPanel(0xffffff, 0.9,  0,  0,  9,  0, Math.PI);
+            addPanel(0xf0f4ff, 0.6, -8,  2,  0,  0,  Math.PI/2);
+            addPanel(0xfff4e8, 0.5,  8,  2,  0,  0, -Math.PI/2);
+            addPanel(0xffffff, 0.3,  0, -6,  0,  Math.PI/2, 0);
+            return s;
+        }
+        const jewelryMaterial = new THREE.MeshStandardMaterial({
+            transparent: true, side: THREE.DoubleSide,
+            metalness: 0.85, roughness: 0.35, envMapIntensity: 0.8
+        });
+        const pmremGenerator = new THREE.PMREMGenerator(renderer);
+        pmremGenerator.compileEquirectangularShader();
+        const envTexture = pmremGenerator.fromScene(buildEnvScene()).texture;
+        scene.environment = envTexture;
+        jewelryMaterial.envMap = envTexture;
+        pmremGenerator.dispose();
+        const shadowMaterialLeft = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.4, side: THREE.DoubleSide });
+        const shadowMaterialRight = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.4, side: THREE.DoubleSide });
+
+        // Create meshes for different items
+        const meshLeftEar = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), jewelryMaterial);
+        const shadowLeftEar = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), shadowMaterialLeft);
+        const meshRightEar = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), jewelryMaterial);
+        const shadowRightEar = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), shadowMaterialRight);
+        const meshNecklace = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), jewelryMaterial);
+        const meshBracelet = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), jewelryMaterial);
+        const meshRing = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), jewelryMaterial);
+
+        const shadowMaterialNecklace = new THREE.MeshBasicMaterial({
+            color: 0x000000,
+            transparent: true,
+            opacity: 0.0,
+            side: THREE.DoubleSide,
+            depthWrite: false
+        });
+        const meshNecklaceShadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), shadowMaterialNecklace);
+
+        // Hide all initially
+        const meshes = [meshLeftEar, shadowLeftEar, meshRightEar, shadowRightEar, meshNecklace, meshNecklaceShadow, meshBracelet, meshRing];
+        meshes.forEach(m => {
+            m.visible = false;
+            scene.add(m);
+        });
+
+        // --- Helper Functions ---
+        window.toggleAccordion = function (id) {
+            const content = document.getElementById(id);
+            const chevron = document.getElementById(id.replace('-section', '-chevron'));
+            if (content.classList.contains('active')) {
+                content.classList.remove('active');
+                chevron.classList.remove('open');
+            } else {
+                content.classList.add('active');
+                chevron.classList.add('open');
+            }
+        };
+
+        function setStatus(msg, type = '') {
+            statusMsg.textContent = msg;
+            statusMsg.className = 'status ' + type;
+        }
+
+        function lerp(start, end, amt) {
+            return (1 - amt) * start + amt * end;
+        }
+
+        function updateMeshTransform(mesh, targetX, targetY, targetScale, targetRotation = 0, targetZ = 0, targetOpacity = null) {
+            const targetScaleY = -targetScale; // Flip Y to correct camera projection
+            if (!mesh.visible) {
+                mesh.position.set(targetX, targetY, targetZ);
+                mesh.scale.set(targetScale, targetScaleY, 1);
+                mesh.rotation.z = targetRotation;
+                if (targetOpacity !== null && mesh.material) mesh.material.opacity = targetOpacity;
+                mesh.visible = true;
+            } else {
+                mesh.position.x = lerp(mesh.position.x, targetX, LERP_FACTOR);
+                mesh.position.y = lerp(mesh.position.y, targetY, LERP_FACTOR);
+                mesh.position.z = lerp(mesh.position.z, targetZ, LERP_FACTOR);
+                mesh.scale.x = lerp(mesh.scale.x, targetScale, LERP_FACTOR);
+                mesh.scale.y = lerp(mesh.scale.y, targetScaleY, LERP_FACTOR);
+                let diff = targetRotation - mesh.rotation.z;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                mesh.rotation.z += diff * LERP_FACTOR;
+                if (targetOpacity !== null && mesh.material) {
+                    mesh.material.opacity = lerp(mesh.material.opacity, targetOpacity, LERP_FACTOR);
+                }
+            }
+        }
+
+        function hideAllMeshes() {
+            meshes.forEach(m => m.visible = false);
+        }
+
+        // --- MediaPipe Setup ---
+        const faceMesh = new FaceMesh({
+            locateFile: (file) => {
+                return `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`;
+            }
+        });
+        faceMesh.setOptions({
+            maxNumFaces: 1,
+            refineLandmarks: true,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5,
+            selfieMode: true
+        });
+
+        const hands = new Hands({
+            locateFile: (file) => {
+                return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+            }
+        });
+        hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5,
+            selfieMode: true
+        });
+
+        const pose = new Pose({
+            locateFile: (file) => {
+                return `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`;
+            }
+        });
+        pose.setOptions({
+            modelComplexity: 1,
+            smoothLandmarks: true,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5,
+            selfieMode: true
+        });
+
+        let lastPoseResults = null;
+        let poseWarmupFrames = 0;
+        pose.onResults((results) => {
+            lastPoseResults = results;
+            if (poseWarmupFrames < 20) poseWarmupFrames++;
+        });
+
+        // --- Processing Logic ---
+
+        let lastFaceResults = null;
+        let lastHandResults = null;
+
+        faceMesh.onResults((results) => {
+            lastFaceResults = results;
+            state.faceDetected = results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0;
+            updateScene();
+        });
+
+        hands.onResults((results) => {
+            lastHandResults = results;
+            state.handDetected = results.multiHandLandmarks && results.multiHandLandmarks.length > 0;
+            updateScene();
+        });
+
+        function updateScene() {
+            if (!state.textureLoaded) {
+                hideAllMeshes();
+                return;
+            }
+
+            // Check what we need based on category
+            const needsFace = state.category === 'earring' || state.category === 'necklace';
+            const needsHand = state.category === 'bracelet' || state.category === 'ring';
+
+            if (needsFace && !state.faceDetected) {
+                setStatus('No face detected', 'error');
+                const autoStatusReset = document.getElementById('auto-adjust-status');
+                if (autoStatusReset) {
+                    autoStatusReset.textContent = 'Waiting for face...';
+                    autoStatusReset.style.color = '#888';
+                }
+                hideAllMeshes();
+                return;
+            }
+            if (needsHand && !state.handDetected) {
+                setStatus('No hand detected', 'error');
+                hideAllMeshes();
+                return;
+            }
+
+            setStatus('Tracking active', 'success');
+            hideAllMeshes(); // Hide all, then show only active ones
+
+            if (needsFace && lastFaceResults && lastFaceResults.multiFaceLandmarks.length > 0) {
+                const landmarks = lastFaceResults.multiFaceLandmarks[0];
+
+                // Face width for scaling
+                const leftTemple = getSmoothedLandmark('face_234', landmarks[234].x, landmarks[234].y);
+                const rightTemple = getSmoothedLandmark('face_454', landmarks[454].x, landmarks[454].y);
+                const forehead = getSmoothedLandmark('face_10', landmarks[10].x, landmarks[10].y);
+                const chinTip = getSmoothedLandmark('face_152', landmarks[152].x, landmarks[152].y);
+                const jawLeft = getSmoothedLandmark('face_132', landmarks[132].x, landmarks[132].y);
+                const jawRight = getSmoothedLandmark('face_361', landmarks[361].x, landmarks[361].y);
+                const earLobeLeft = getSmoothedLandmark('face_lobe_left', landmarks[177].x, landmarks[177].y);
+                const earLobeRight = getSmoothedLandmark('face_lobe_right', landmarks[401].x, landmarks[401].y);
+                const neckLeft = getSmoothedLandmark('face_172', landmarks[172].x, landmarks[172].y);
+                const neckRight = getSmoothedLandmark('face_397', landmarks[397].x, landmarks[397].y);
+                const faceWidth = Math.sqrt(Math.pow(rightTemple.x - leftTemple.x, 2) + Math.pow(rightTemple.y - leftTemple.y, 2));
+
+                const faceHeight = Math.sqrt(
+                    Math.pow(chinTip.x - forehead.x, 2) +
+                    Math.pow(chinTip.y - forehead.y, 2)
+                );
+                const neckWidth = Math.sqrt(
+                    Math.pow(jawRight.x - jawLeft.x, 2) +
+                    Math.pow(jawRight.y - jawLeft.y, 2)
+                );
+                const neckLength = faceHeight * 0.45;
+                const neckTopX = chinTip.x;
+                const neckTopY = chinTip.y;
+                const neckBottomY = chinTip.y + neckLength;
+                const neckMidY = chinTip.y + (neckLength * 0.5);
+
+                if (state.category === 'earring') {
+                    const baseScale = faceWidth * 0.22 * state.size;
+                    const angle = Math.atan2(rightTemple.y - leftTemple.y, rightTemple.x - leftTemple.x);
+
+                    const leftEarZ = landmarks[234].z || 0;
+                    const rightEarZ = landmarks[454].z || 0;
+
+                    const leftScale = baseScale * (1 - leftEarZ * 1.5);
+                    const rightScale = baseScale * (1 - rightEarZ * 1.5);
+
+                    const leftShadowOpacity = Math.max(0.0, Math.min(0.6, 0.4 - leftEarZ * 2));
+                    const rightShadowOpacity = Math.max(0.0, Math.min(0.6, 0.4 - rightEarZ * 2));
+
+                    const shadowOffsetX = 0.015;
+                    const shadowOffsetY = 0.015;
+                    const shadowZOffset = -0.05;
+                    const zOffset = -0.02;
+
+                    // Drop below earlobe: proportional to face height so it scales with distance
+                    const lobeDropY = faceHeight * 0.08;
+
+                    updateMeshTransform(meshLeftEar,
+                        earLobeLeft.x + state.offsetX,
+                        earLobeLeft.y + lobeDropY + state.offsetY,
+                        leftScale, angle, leftEarZ + zOffset);
+
+                    updateMeshTransform(shadowLeftEar,
+                        earLobeLeft.x + state.offsetX + shadowOffsetX,
+                        earLobeLeft.y + lobeDropY + state.offsetY + shadowOffsetY,
+                        leftScale * 0.95, angle, leftEarZ + shadowZOffset, leftShadowOpacity);
+
+                    updateMeshTransform(meshRightEar,
+                        earLobeRight.x - state.offsetX,
+                        earLobeRight.y + lobeDropY + state.offsetY,
+                        rightScale, angle, rightEarZ + zOffset);
+
+                    updateMeshTransform(shadowRightEar,
+                        earLobeRight.x - state.offsetX + shadowOffsetX,
+                        earLobeRight.y + lobeDropY + state.offsetY + shadowOffsetY,
+                        rightScale * 0.95, angle, rightEarZ + shadowZOffset, rightShadowOpacity);
+                }
+                else if (state.category === 'necklace') {
+                    const angle = Math.atan2(rightTemple.y - leftTemple.y, rightTemple.x - leftTemple.x);
+
+                    // --- Calibration: average faceHeight over first 30 frames ---
+                    // This gives a stable reference that does not jitter each frame
+                    if (calibratedFaceHeight === null) {
+                        calibrationSamples.push({ faceHeight, neckWidth });
+                        if (calibrationSamples.length >= CALIBRATION_FRAMES) {
+                            calibratedFaceHeight = calibrationSamples.reduce((s, f) => s + f.faceHeight, 0) / calibrationSamples.length;
+                            calibratedNeckWidth = calibrationSamples.reduce((s, f) => s + f.neckWidth, 0) / calibrationSamples.length;
+                            calibrationSamples = [];
+                        }
+                    }
+
+                    // Use calibrated values if available, otherwise live values
+                    const stableFaceHeight = calibratedFaceHeight !== null ? calibratedFaceHeight : faceHeight;
+                    const stableNeckWidth = calibratedNeckWidth !== null ? calibratedNeckWidth : neckWidth;
+
+                    let anchorX, anchorY, scale;
+
+                    const poseLandmarks = lastPoseResults && lastPoseResults.poseLandmarks;
+                    const leftShoulder = poseLandmarks && poseLandmarks[11];
+                    const rightShoulder = poseLandmarks && poseLandmarks[12];
+
+                    const poseVisible = poseWarmupFrames >= 20
+                        && leftShoulder && rightShoulder
+                        && leftShoulder.visibility > 0.4
+                        && rightShoulder.visibility > 0.4;
+
+                    if (poseVisible) {
+                        shoulderBuffer.push({
+                            midX: (leftShoulder.x + rightShoulder.x) / 2,
+                            midY: (leftShoulder.y + rightShoulder.y) / 2,
+                            width: Math.sqrt(
+                                Math.pow(rightShoulder.x - leftShoulder.x, 2) +
+                                Math.pow(rightShoulder.y - leftShoulder.y, 2)
+                            )
+                        });
+                        if (shoulderBuffer.length > SHOULDER_BUFFER_SIZE) shoulderBuffer.shift();
+                        shoulderConfidence = Math.min(1.0, shoulderConfidence + 0.12);
+                    } else {
+                        shoulderConfidence = Math.max(0.0, shoulderConfidence - 0.012);
+                    }
+
+                    let bufMidX = smoothedShoulderMid.x;
+                    let bufMidY = smoothedShoulderMid.y;
+                    let bufWidth = smoothedShoulderWidth.v;
+
+                    if (shoulderBuffer.length > 0) {
+                        bufMidX = shoulderBuffer.reduce((s, f) => s + f.midX, 0) / shoulderBuffer.length;
+                        bufMidY = shoulderBuffer.reduce((s, f) => s + f.midY, 0) / shoulderBuffer.length;
+                        bufWidth = shoulderBuffer.reduce((s, f) => s + f.width, 0) / shoulderBuffer.length;
+                    }
+
+                    smoothedShoulderMid.x += (bufMidX - smoothedShoulderMid.x) * 0.08;
+                    smoothedShoulderMid.y += (bufMidY - smoothedShoulderMid.y) * 0.08;
+                    smoothedShoulderWidth.v += (bufWidth - smoothedShoulderWidth.v) * 0.08;
+
+                    // BlazePose anchor — 72% of the way from chin to shoulder midpoint
+                    const poseAnchorX = chinTip.x + (smoothedShoulderMid.x - chinTip.x) * 0.5 + state.offsetX;
+                    const poseAnchorY = chinTip.y + (smoothedShoulderMid.y - chinTip.y) * 0.72 + state.offsetY;
+                    const poseScale = smoothedShoulderWidth.v * 0.65 * state.size;
+
+                    // Face fallback — uses CALIBRATED stable faceHeight, not live jittery value
+                    // 1.6× calibrated face height below chin = upper chest / collarbone center
+                    const faceAnchorX = chinTip.x + state.offsetX;
+                    const faceAnchorY = chinTip.y + (stableFaceHeight * 1.6) + state.offsetY;
+                    const faceScale = stableNeckWidth * 1.3 * state.size;
+
+                    // Choker — 0.35× calibrated face height below chin = neck base
+                    const chokerAnchorX = chinTip.x + state.offsetX;
+                    const chokerAnchorY = chinTip.y + (stableFaceHeight * 0.35) + state.offsetY;
+                    const chokerScale = stableNeckWidth * 1.05 * state.size;
+
+                    if (state.neckStyle === 'choker') {
+                        anchorX = chokerAnchorX;
+                        anchorY = chokerAnchorY;
+                        scale = chokerScale;
+                    } else {
+                        anchorX = poseAnchorX * shoulderConfidence + faceAnchorX * (1 - shoulderConfidence);
+                        anchorY = poseAnchorY * shoulderConfidence + faceAnchorY * (1 - shoulderConfidence);
+                        scale = poseScale * shoulderConfidence + faceScale * (1 - shoulderConfidence);
+                    }
+
+                    // Update status indicator
+                    const autoStatus = document.getElementById('auto-adjust-status');
+                    if (autoStatus) {
+                        if (poseWarmupFrames < 20) {
+                            autoStatus.textContent = 'Warming up pose detection...';
+                            autoStatus.style.color = '#FFD580';
+                        } else if (shoulderConfidence > 0.7) {
+                            autoStatus.textContent = 'BlazePose active — shoulder anchored';
+                            autoStatus.style.color = '#B4FFC0';
+                        } else if (shoulderConfidence > 0.1) {
+                            const pct = Math.round(shoulderConfidence * 100);
+                            autoStatus.textContent = 'Transitioning — ' + pct + '% shoulder data';
+                            autoStatus.style.color = '#FFD580';
+                        } else if (calibratedFaceHeight !== null) {
+                            autoStatus.textContent = 'Calibrated face estimate ✓';
+                            autoStatus.style.color = '#B4FFC0';
+                        } else {
+                            const remaining = CALIBRATION_FRAMES - calibrationSamples.length;
+                            autoStatus.textContent = 'Calibrating... ' + remaining + ' frames left';
+                            autoStatus.style.color = '#FFD580';
+                        }
+                    }
+
+                    updateMeshTransform(meshNecklace, anchorX, anchorY, scale, angle);
+
+                    // Collarbone shadow — sits just below necklace anchor
+                    const shadowY = anchorY + (stableFaceHeight * 0.08);
+                    const shadowScaleX = scale * 0.85;
+                    const shadowScaleY = scale * 0.25;
+                    const shadowOpacity = Math.min(0.45, typeof smoothedBrightness !== 'undefined' ? 0.2 + smoothedBrightness * 0.3 : 0.35);
+
+                    meshNecklaceShadow.visible = true;
+                    meshNecklaceShadow.position.x = lerp(meshNecklaceShadow.position.x, anchorX, LERP_FACTOR);
+                    meshNecklaceShadow.position.y = lerp(meshNecklaceShadow.position.y, shadowY, LERP_FACTOR);
+                    meshNecklaceShadow.position.z = lerp(meshNecklaceShadow.position.z, -0.03, LERP_FACTOR);
+                    meshNecklaceShadow.scale.x = lerp(meshNecklaceShadow.scale.x, shadowScaleX, LERP_FACTOR);
+                    meshNecklaceShadow.scale.y = lerp(meshNecklaceShadow.scale.y, -shadowScaleY, LERP_FACTOR);
+                    meshNecklaceShadow.rotation.z = angle;
+                    shadowMaterialNecklace.opacity = lerp(shadowMaterialNecklace.opacity, shadowOpacity, LERP_FACTOR);
+                    shadowMaterialNecklace.needsUpdate = true;
+                }
+
+                if (state.category === 'earring') {
+                    const autoStatus = document.getElementById('auto-adjust-status');
+                    if (autoStatus && typeof neckLength !== 'undefined') {
+                        autoStatus.textContent = 'Tracking — face height: ' + (faceHeight * 100).toFixed(1) + '%';
+                        autoStatus.style.color = '#B4FFC0';
+                    }
+                }
+            }
+
+            if (needsHand && lastHandResults && lastHandResults.multiHandLandmarks.length > 0) {
+                const landmarks = lastHandResults.multiHandLandmarks[0];
+
+                if (state.category === 'bracelet') {
+                    const wrist = getSmoothedLandmark('hand_0', landmarks[0].x, landmarks[0].y);
+                    const middleMCP = getSmoothedLandmark('hand_9', landmarks[9].x, landmarks[9].y);
+
+                    // Distance from wrist to middle finger base for scale
+                    const handLength = Math.sqrt(Math.pow(middleMCP.x - wrist.x, 2) + Math.pow(middleMCP.y - wrist.y, 2));
+                    const scale = handLength * 0.9 * state.size; // Slightly smaller for better fit
+
+                    // Angle of the arm/wrist
+                    const angle = Math.atan2(middleMCP.y - wrist.y, middleMCP.x - wrist.x) - Math.PI / 2;
+
+                    updateMeshTransform(meshBracelet,
+                        wrist.x + state.offsetX,
+                        wrist.y + state.offsetY,
+                        scale,
+                        angle);
+                }
+                else if (state.category === 'ring') {
+                    // Ring finger base (MCP)
+                    const ringMCP = getSmoothedLandmark('hand_13', landmarks[13].x, landmarks[13].y);
+                    const ringPIP = getSmoothedLandmark('hand_14', landmarks[14].x, landmarks[14].y);
+
+                    // Distance between joints for scale
+                    const jointDist = Math.sqrt(Math.pow(ringPIP.x - ringMCP.x, 2) + Math.pow(ringPIP.y - ringMCP.y, 2));
+                    const scale = jointDist * 1.5 * state.size; // Slightly smaller for better fit
+
+                    // Angle of the finger
+                    const angle = Math.atan2(ringPIP.y - ringMCP.y, ringPIP.x - ringMCP.x) - Math.PI / 2;
+
+                    updateMeshTransform(meshRing,
+                        ringMCP.x + state.offsetX,
+                        ringMCP.y + state.offsetY,
+                        scale,
+                        angle);
+                }
+            }
+        }
+
+        function sampleAmbientLight() {
+            if (!state.isRunning || videoElement.readyState < 2) return;
+
+            // Downsample video to 32x32 for fast average color sampling
+            lightSampleCtx.drawImage(videoElement, 0, 0, 32, 32);
+            const pixels = lightSampleCtx.getImageData(0, 0, 32, 32).data;
+
+            let totalR = 0, totalG = 0, totalB = 0, count = 0;
+            for (let i = 0; i < pixels.length; i += 4) {
+                totalR += pixels[i];
+                totalG += pixels[i + 1];
+                totalB += pixels[i + 2];
+                count++;
+            }
+
+            const avgR = totalR / count / 255;
+            const avgG = totalG / count / 255;
+            const avgB = totalB / count / 255;
+
+            // Perceived brightness (weighted for human vision)
+            const rawBrightness = 0.299 * avgR + 0.587 * avgG + 0.114 * avgB;
+
+            // Warmth: positive = warm (more red/yellow), negative = cool (more blue)
+            const rawWarmth = (avgR - avgB) * 0.5;
+
+            // Smooth over time to prevent flickering
+            smoothedBrightness += (rawBrightness - smoothedBrightness) * 0.05;
+            smoothedWarmth += (rawWarmth - smoothedWarmth) * 0.05;
+
+            // Map brightness to envMapIntensity range 0.3 - 1.8
+            // Dark room = lower intensity, bright room = higher intensity
+            const targetIntensity = 0.3 + smoothedBrightness * 1.5;
+
+            // Apply warmth tint to jewelry color
+            // Warm room = shift color slightly yellow, cool room = shift slightly blue
+            const warmthShift = smoothedWarmth * 0.15;
+
+            if (jewelryMaterial.envMapIntensity !== undefined) {
+                jewelryMaterial.envMapIntensity += (targetIntensity - jewelryMaterial.envMapIntensity) * 0.05;
+                jewelryMaterial.needsUpdate = true;
+            }
+
+            // Apply subtle room color tint to the emissive of the material
+            if (state.metalType && state.metalType !== 'none') {
+                const baseColors = {
+                    gold: { r: 1.0, g: 0.843, b: 0.0 },
+                    silver: { r: 0.91, g: 0.91, b: 0.91 },
+                    rosegold: { r: 0.91, g: 0.627, b: 0.565 }
+                };
+                const base = baseColors[state.metalType] || baseColors.gold;
+                jewelryMaterial.color.setRGB(
+                    Math.min(1, base.r + warmthShift),
+                    Math.min(1, base.g + warmthShift * 0.5),
+                    Math.max(0, base.b - warmthShift * 0.3)
+                );
+                jewelryMaterial.needsUpdate = true;
+            }
+        }
+
+        // --- Render Loop ---
+        function render() {
+            if (state.isRunning) {
+                sampleAmbientLight();
+                renderer.render(scene, camera);
+            }
+            requestAnimationFrame(render);
+        }
+        render();
+
+        // --- Camera & Video Loop ---
+        async function startCamera() {
+            if (state.isRunning) return;
+
+            try {
+                loadingMsg.style.display = 'block';
+                setStatus('Starting camera...', '');
+
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 120 }, facingMode: 'user' }
+                });
+                videoElement.srcObject = stream;
+
+                videoElement.onloadedmetadata = () => {
+                    videoElement.play();
+                    state.videoWidth = videoElement.videoWidth;
+                    state.videoHeight = videoElement.videoHeight;
+
+                    // Adjust canvas and renderer size
+                    const container = document.getElementById('canvas-container');
+                    const aspect = state.videoWidth / state.videoHeight;
+
+                    let cWidth = container.clientWidth;
+                    let cHeight = container.clientHeight;
+
+                    if (cWidth / cHeight > aspect) {
+                        cWidth = cHeight * aspect;
+                    } else {
+                        cHeight = cWidth / aspect;
+                    }
+
+                    renderer.setSize(cWidth, cHeight);
+
+                    // Fix aspect ratio for meshes so they don't stretch
+                    const aspectCorrection = state.videoWidth / state.videoHeight;
+                    meshes.forEach(m => {
+                        m.geometry.dispose();
+                        m.geometry = new THREE.PlaneGeometry(1, aspectCorrection);
+                    });
+
+                    state.isRunning = true;
+                    loadingMsg.style.display = 'none';
+                    setStatus('Camera active', 'success');
+
+                    // Start processing loop
+                    requestAnimationFrame(processVideo);
+                };
+            } catch (err) {
+                loadingMsg.style.display = 'none';
+                setStatus('Camera access denied or error', 'error');
+                console.error(err);
+            }
+        }
+
+        function stopCamera() {
+            if (!state.isRunning) return;
+            state.isRunning = false;
+            if (videoElement.srcObject) {
+                videoElement.srcObject.getTracks().forEach(track => track.stop());
+                videoElement.srcObject = null;
+            }
+            hideAllMeshes();
+            calibrationSamples = [];
+            calibratedFaceHeight = null;
+            calibratedNeckWidth = null;
+            poseWarmupFrames = 0;
+            shoulderConfidence = 0.0;
+            shoulderBuffer.length = 0;
+            renderer.clear();
+            setStatus('Camera Stopped', '');
+        }
+
+        let isProcessing = false;
+        let frameCount = 0;
+        async function processVideo(timestamp) {
+            if (!state.isRunning) return;
+
+            requestAnimationFrame(processVideo);
+
+            const elapsed = timestamp - lastFrameTime;
+            if (elapsed < FRAME_INTERVAL) return;
+            lastFrameTime = timestamp - (elapsed % FRAME_INTERVAL);
+
+            frameCount++;
+            if (frameCount % MEDIAPIPE_SKIP === 0 && videoElement.readyState >= 2 && !isProcessing) {
+                isProcessing = true;
+                try {
+                    if (state.category === 'earring' || state.category === 'necklace') {
+                        await faceMesh.send({ image: videoElement });
+                    }
+                    if (state.category === 'bracelet' || state.category === 'ring') {
+                        await hands.send({ image: videoElement });
+                    }
+                    if (state.category === 'necklace') {
+                        await pose.send({ image: videoElement });
+                    }
+                } catch (err) {
+                    console.error('MediaPipe processing error:', err);
+                } finally {
+                    isProcessing = false;
+                }
+            }
+        }
+
+        // --- UI Event Listeners ---
+        btnClosePanel.addEventListener('click', () => {
+            uiPanel.classList.add('minimized');
+            btnTogglePanel.style.display = 'block';
+            setTimeout(() => window.dispatchEvent(new Event('resize')), 300);
+        });
+
+        btnTogglePanel.addEventListener('click', () => {
+            uiPanel.classList.remove('minimized');
+            btnTogglePanel.style.display = 'none';
+            setTimeout(() => window.dispatchEvent(new Event('resize')), 300);
+        });
+
+        btnStart.addEventListener('click', startCamera);
+        btnStop.addEventListener('click', stopCamera);
+
+        const btnScreenshot = document.getElementById('btn-screenshot');
+        btnScreenshot.addEventListener('click', () => {
+            if (!state.isRunning) {
+                setStatus('Start camera first to take a photo', 'error');
+                return;
+            }
+
+            renderer.render(scene, camera);
+
+            // Create a correctly-oriented (un-mirrored) canvas for saving
+            const saveCanvas = document.createElement('canvas');
+            saveCanvas.width = canvasElement.width;
+            saveCanvas.height = canvasElement.height;
+            const saveCtx = saveCanvas.getContext('2d');
+
+            // Flip horizontally to undo the selfie mirror before saving
+            saveCtx.translate(saveCanvas.width, 0);
+            saveCtx.scale(-1, 1);
+            saveCtx.drawImage(canvasElement, 0, 0);
+
+            const dataUrl = saveCanvas.toDataURL('image/png');
+
+            // Try Web Share API first (mobile — WhatsApp, Instagram, etc.)
+            if (navigator.share && navigator.canShare) {
+                saveCanvas.toBlob(async (blob) => {
+                    const file = new File([blob], 'jewelry-tryon.png', { type: 'image/png' });
+                    if (navigator.canShare({ files: [file] })) {
+                        try {
+                            await navigator.share({
+                                title: 'My Jewelry Try-On',
+                                text: 'Check out how this looks on me!',
+                                files: [file]
+                            });
+                            setStatus('Shared!', 'success');
+                        } catch (err) {
+                            if (err.name !== 'AbortError') {
+                                // Share failed — fall back to download
+                                triggerDownload(dataUrl);
+                            }
+                        }
+                    } else {
+                        triggerDownload(dataUrl);
+                    }
+                }, 'image/png');
+            } else {
+                // Desktop fallback — direct download
+                triggerDownload(dataUrl);
+            }
+
+            setTimeout(() => setStatus('Tracking active', 'success'), 2000);
+        });
+
+        function triggerDownload(dataUrl) {
+            const link = document.createElement('a');
+            link.download = 'jewelry-tryon-' + Date.now() + '.png';
+            link.href = dataUrl;
+            link.click();
+            setStatus('Photo saved!', 'success');
+        }
+
+        function createSoftShadowTexture() {
+            const size = 128;
+            const shadowCanvas = document.createElement('canvas');
+            shadowCanvas.width = size;
+            shadowCanvas.height = size;
+            const ctx = shadowCanvas.getContext('2d');
+
+            // Radial gradient — dark center fading to transparent edges
+            const gradient = ctx.createRadialGradient(
+                size / 2, size / 2, 0,
+                size / 2, size / 2, size / 2
+            );
+            gradient.addColorStop(0.0, 'rgba(0, 0, 0, 0.55)');
+            gradient.addColorStop(0.4, 'rgba(0, 0, 0, 0.25)');
+            gradient.addColorStop(0.75, 'rgba(0, 0, 0, 0.08)');
+            gradient.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, size, size);
+
+            const texture = new THREE.CanvasTexture(shadowCanvas);
+            texture.needsUpdate = true;
+            return texture;
+        }
+
+        // Generate and assign shadow texture once
+        const necklaceShadowTexture = createSoftShadowTexture();
+        shadowMaterialNecklace.map = necklaceShadowTexture;
+        shadowMaterialNecklace.needsUpdate = true;
+
+        function applyChokerCurvature(sourceImg, curvatureStrength) {
+            const offscreen = document.createElement('canvas');
+            offscreen.width = sourceImg.width;
+            offscreen.height = sourceImg.height;
+            const ctx = offscreen.getContext('2d');
+            const strips = 16;
+            const stripHeight = sourceImg.height / strips;
+            for (let i = 0; i < strips; i++) {
+                const t = (i / (strips - 1)) * 2 - 1;
+                const xOffset = curvatureStrength * sourceImg.width * t * t;
+                const widthScale = 1 - (curvatureStrength * t * t * 0.5);
+                const sy = i * stripHeight;
+                const dy = i * stripHeight;
+                ctx.drawImage(
+                    sourceImg,
+                    0, sy, sourceImg.width, stripHeight,
+                    xOffset, dy, sourceImg.width * widthScale, stripHeight
+                );
+            }
+            return offscreen;
+        }
+
+        async function removeBackgroundWithSegmentation(imageElement) {
+            return new Promise((resolve) => {
+                const seg = new SelfieSegmentation({
+                    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/${file}`
+                });
+                seg.setOptions({ modelSelection: 1, selfieMode: false });
+
+                seg.onResults((results) => {
+                    const w = imageElement.naturalWidth || imageElement.width;
+                    const h = imageElement.naturalHeight || imageElement.height;
+
+                    const offscreen = document.createElement('canvas');
+                    offscreen.width = w;
+                    offscreen.height = h;
+                    const ctx = offscreen.getContext('2d');
+
+                    // Draw original image
+                    ctx.drawImage(results.image, 0, 0, w, h);
+
+                    // Use segmentation mask to cut out background
+                    const imageData = ctx.getImageData(0, 0, w, h);
+                    const pixels = imageData.data;
+
+                    // Draw mask to a temp canvas to read pixel values
+                    const maskCanvas = document.createElement('canvas');
+                    maskCanvas.width = w;
+                    maskCanvas.height = h;
+                    const maskCtx = maskCanvas.getContext('2d');
+                    maskCtx.drawImage(results.segmentationMask, 0, 0, w, h);
+                    const maskData = maskCtx.getImageData(0, 0, w, h).data;
+
+                    // Apply mask: where mask is dark (background), set alpha to 0
+                    for (let i = 0; i < pixels.length; i += 4) {
+                        const maskValue = maskData[i]; // R channel of mask
+                        if (maskValue < 128) {
+                            pixels[i + 3] = 0; // transparent
+                        }
+                    }
+
+                    ctx.putImageData(imageData, 0, 0);
+                    seg.close();
+                    resolve(offscreen);
+                });
+
+                seg.send({ image: imageElement });
+            });
+        }
+
+        function hasTransparentBackground(imageElement) {
+            const w = Math.min(imageElement.naturalWidth || imageElement.width, 100);
+            const h = Math.min(imageElement.naturalHeight || imageElement.height, 100);
+            const testCanvas = document.createElement('canvas');
+            testCanvas.width = w;
+            testCanvas.height = h;
+            const ctx = testCanvas.getContext('2d');
+            ctx.drawImage(imageElement, 0, 0, w, h);
+            const data = ctx.getImageData(0, 0, w, h).data;
+            let transparentPixels = 0;
+            for (let i = 3; i < data.length; i += 4) {
+                if (data[i] < 200) transparentPixels++;
+            }
+            return (transparentPixels / (w * h)) > 0.1;
+        }
+
+        function removeWhiteBackgroundCanvas(canvas) {
+            const ctx = canvas.getContext('2d');
+            const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const data = imageData.data;
+            for (let i = 0; i < data.length; i += 4) {
+                const r = data[i], g = data[i + 1], b = data[i + 2];
+                if (r > 230 && g > 230 && b > 230) {
+                    // Soft edge: partially transparent near-white pixels
+                    const whiteness = Math.min(r, g, b);
+                    data[i + 3] = whiteness > 240 ? 0 : Math.floor((255 - whiteness) * 2);
+                }
+            }
+            ctx.putImageData(imageData, 0, 0);
+            return canvas;
+        }
+
+        function applyMetalType(metalType) {
+            switch (metalType) {
+                case 'gold':
+                    jewelryMaterial.metalness = 0.85;
+                    jewelryMaterial.roughness = 0.35;
+                    jewelryMaterial.color.set(0xFFD700);
+                    jewelryMaterial.envMapIntensity = 0.8;
+                    break;
+                case 'silver':
+                    jewelryMaterial.metalness = 0.9;
+                    jewelryMaterial.roughness = 0.3;
+                    jewelryMaterial.color.set(0xE8E8E8);
+                    jewelryMaterial.envMapIntensity = 0.9;
+                    break;
+                case 'rosegold':
+                    jewelryMaterial.metalness = 0.85;
+                    jewelryMaterial.roughness = 0.4;
+                    jewelryMaterial.color.set(0xE8A090);
+                    jewelryMaterial.envMapIntensity = 0.75;
+                    break;
+                case 'none':
+                    jewelryMaterial.metalness = 0.0;
+                    jewelryMaterial.roughness = 1.0;
+                    jewelryMaterial.color.set(0xFFFFFF);
+                    jewelryMaterial.envMapIntensity = 0.0;
+                    break;
+            }
+            jewelryMaterial.needsUpdate = true;
+        }
+
+        // Catalog embedded directly — no fetch needed, works on any static host
+        function loadCatalog() {
+            const CATALOG = {
+  "products": [
+    { "id": "1", "name": "Layered Multicolor Kundan Bridal Choker", "category": "necklace", "image": "necklace_kundan_layered_multicolor_bridal_001.png" },
+    { "id": "2", "name": "Polki Pearl Choker with Red Center Stone", "category": "necklace", "image": "necklace_polki_pearl_redcenter_choker_001.png" },
+    { "id": "3", "name": "Polki Fan-Shaped Drop Earring", "category": "earring", "image": "earring_polki_fan_drop_gold_001.png" },
+    { "id": "4", "name": "Minimal Layered Diamond Drop Necklace", "category": "necklace", "image": "necklace_diamond_layered_drop_minimal_001.png" },
+    { "id": "5", "name": "Green & White Kundan Bridal Necklace", "category": "necklace", "image": "necklace_kundan_greenwhite_bridal_001.png" },
+    { "id": "6", "name": "Modern Diamond Swirl Stud Earring", "category": "earring", "image": "earring_diamond_swirl_stud_001.png" }
+  ]
+};
+            state.catalogProducts = CATALOG.products;
+            renderCatalog('all');
+        }
+
+        function renderCatalog(filter) {
+            const grid = document.getElementById('catalog-grid');
+            const products = filter === 'all'
+                ? state.catalogProducts
+                : state.catalogProducts.filter(p => p.category === filter);
+
+            if (products.length === 0) {
+                grid.innerHTML = '<div class="catalog-empty">No items in this category.</div>';
+                return;
+            }
+
+            grid.innerHTML = products.map(p => `
+                <div class="catalog-item ${state.selectedProductId === p.id ? 'selected' : ''}"
+                     data-id="${p.id}"
+                     data-category="${p.category}"
+                     data-image="./jewelry/${p.image}"
+                     data-name="${p.name}">
+                    <img src="./jewelry/${p.image}" alt="${p.name}" loading="lazy"
+                         onerror="this.style.opacity='0.3';this.alt='Image not found'">
+                    <div class="catalog-item-name">${p.name}</div>
+                </div>
+            `).join('');
+
+            // Attach click handlers
+            grid.querySelectorAll('.catalog-item').forEach(item => {
+                item.addEventListener('click', () => {
+                    applyCatalogProduct(
+                        item.dataset.id,
+                        item.dataset.category,
+                        item.dataset.image,
+                        item.dataset.name
+                    );
+                });
+            });
+        }
+
+        async function applyCatalogProduct(id, category, imageUrl, name) {
+            state.selectedProductId = id;
+
+            // Update category select to match product
+            categorySelect.value = category;
+            state.category = category;
+            hideAllMeshes();
+
+            // Re-render catalog to show selection
+            renderCatalog(state.activeFilter);
+
+            const uploadStatus = document.getElementById('upload-status');
+            uploadStatus.textContent = 'Loading: ' + name;
+            setStatus('Loading jewelry...', '');
+
+            try {
+                const res = await fetch(imageUrl);
+                const blob = await res.blob();
+                const url = URL.createObjectURL(blob);
+
+                const img = new Image();
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = img.naturalWidth;
+                    canvas.height = img.naturalHeight;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0);
+
+                    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                    const data = imageData.data;
+                    for (let i = 0; i < data.length; i += 4) {
+                        if (data[i] > 240 && data[i + 1] > 240 && data[i + 2] > 240) {
+                            data[i + 3] = 0;
+                        }
+                    }
+                    ctx.putImageData(imageData, 0, 0);
+
+                    const processedImg = new Image();
+                    processedImg.onload = () => {
+                        const texCanvas = document.createElement('canvas');
+                        texCanvas.width = processedImg.naturalWidth || processedImg.width;
+                        texCanvas.height = processedImg.naturalHeight || processedImg.height;
+                        texCanvas.getContext('2d').drawImage(processedImg, 0, 0);
+
+                        const sourceForTexture = state.neckStyle === 'choker'
+                            ? applyChokerCurvature(processedImg, state.curvatureStrength)
+                            : texCanvas;
+
+                        const texture = new THREE.CanvasTexture(sourceForTexture);
+                        texture.minFilter = THREE.LinearFilter;
+                        texture.needsUpdate = true;
+                        jewelryMaterial.map = texture;
+                        jewelryMaterial.needsUpdate = true;
+                        if (typeof applyMetalType === 'function') applyMetalType(state.metalType);
+                        shadowMaterialLeft.alphaMap = texture;
+                        shadowMaterialLeft.needsUpdate = true;
+                        shadowMaterialRight.alphaMap = texture;
+                        shadowMaterialRight.needsUpdate = true;
+
+                        state.textureLoaded = true;
+
+                        const imgAspect = processedImg.width / processedImg.height;
+                        const videoAspect = state.videoWidth / state.videoHeight;
+                        meshes.forEach(m => {
+                            m.geometry.dispose();
+                            m.geometry = new THREE.PlaneGeometry(1, (1 / imgAspect) * videoAspect);
+                        });
+
+                        hideAllMeshes();
+                        uploadStatus.textContent = 'Loaded: ' + name;
+                        setStatus('Jewelry loaded. Start camera.', 'success');
+                        URL.revokeObjectURL(url);
+                    };
+                    processedImg.src = canvas.toDataURL('image/png');
+                };
+                img.src = url;
+            } catch (err) {
+                console.error('Failed to load catalog product:', err);
+                uploadStatus.textContent = 'Error loading product';
+                setStatus('Load failed', 'error');
+            }
+        }
+
+        // Filter button handlers
+        document.querySelectorAll('.filter-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                state.activeFilter = btn.dataset.filter;
+                renderCatalog(state.activeFilter);
+            });
+        });
+
+        // Load catalog on init
+        loadCatalog();
+
+        uploadInput.addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const uploadStatus = document.getElementById('upload-status');
+            uploadStatus.textContent = 'Processing image...';
+            setStatus('Loading jewelry...', '');
+
+            try {
+                const base64Data = await new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(reader.result.split(',')[1]);
+                    reader.onerror = reject;
+                    reader.readAsDataURL(file);
+                });
+
+                const selectedType = categorySelect.value.charAt(0).toUpperCase() + categorySelect.value.slice(1);
+
+                const img = new Image();
+                img.onload = async () => {
+                    uploadStatus.textContent = 'Removing background...';
+
+                    const canvas = document.createElement('canvas');
+                    canvas.width = img.naturalWidth || img.width;
+                    canvas.height = img.naturalHeight || img.height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0);
+
+                    let finalCanvas;
+
+                    if (hasTransparentBackground(img)) {
+                        // Already has transparency — use as-is
+                        uploadStatus.textContent = 'Transparent PNG detected, using as-is...';
+                        finalCanvas = canvas;
+                    } else {
+                        // Check if it looks like a product photo (white/light background)
+                        const sampleCtx = canvas.getContext('2d');
+                        const corner = sampleCtx.getImageData(0, 0, 5, 5).data;
+                        const cornerR = corner[0], cornerG = corner[1], cornerB = corner[2];
+                        const isLightBackground = cornerR > 200 && cornerG > 200 && cornerB > 200;
+
+                        if (isLightBackground) {
+                            // White/light background — use canvas threshold removal (fast)
+                            uploadStatus.textContent = 'Removing white background...';
+                            finalCanvas = removeWhiteBackgroundCanvas(canvas);
+                        } else {
+                            // Complex background — use AI segmentation
+                            uploadStatus.textContent = 'AI background removal...';
+                            try {
+                                finalCanvas = await removeBackgroundWithSegmentation(img);
+                            } catch (err) {
+                                console.warn('Segmentation failed, falling back to threshold:', err);
+                                finalCanvas = removeWhiteBackgroundCanvas(canvas);
+                            }
+                        }
+                    }
+
+                    uploadStatus.textContent = 'Loaded: ' + selectedType;
+                    setStatus('Jewelry loaded. Start camera.', 'success');
+
+                    const processedImg = new Image();
+                    processedImg.onload = () => {
+                        const texCanvas = document.createElement('canvas');
+                        texCanvas.width = processedImg.naturalWidth || processedImg.width;
+                        texCanvas.height = processedImg.naturalHeight || processedImg.height;
+                        texCanvas.getContext('2d').drawImage(processedImg, 0, 0);
+
+                        const sourceForTexture = state.neckStyle === 'choker'
+                            ? applyChokerCurvature(processedImg, state.curvatureStrength)
+                            : texCanvas;
+
+                        const texture = new THREE.CanvasTexture(sourceForTexture);
+                        texture.minFilter = THREE.LinearFilter;
+                        texture.needsUpdate = true;
+
+                        jewelryMaterial.map = texture;
+                        jewelryMaterial.needsUpdate = true;
+                        applyMetalType(state.metalType);
+
+                        shadowMaterialLeft.alphaMap = texture;
+                        shadowMaterialLeft.needsUpdate = true;
+                        shadowMaterialRight.alphaMap = texture;
+                        shadowMaterialRight.needsUpdate = true;
+
+                        state.textureLoaded = true;
+
+                        const imgAspect = processedImg.width / processedImg.height;
+                        const videoAspect = state.videoWidth / state.videoHeight;
+
+                        meshes.forEach(m => {
+                            m.geometry.dispose();
+                            m.geometry = new THREE.PlaneGeometry(1, (1 / imgAspect) * videoAspect);
+                        });
+
+                        hideAllMeshes();
+                    };
+                    processedImg.src = finalCanvas.toDataURL('image/png');
+                };
+                img.src = 'data:' + file.type + ';base64,' + base64Data;
+
+            } catch (err) {
+                console.error(err);
+                uploadStatus.textContent = 'Error: ' + err.message;
+                setStatus('Processing failed', 'error');
+            }
+        });
+
+        categorySelect.addEventListener('change', (e) => {
+            state.category = e.target.value;
+            hideAllMeshes();
+        });
+
+        const neckStyleSelect = document.getElementById('neck-style');
+        neckStyleSelect.addEventListener('change', (e) => {
+            state.neckStyle = e.target.value;
+        });
+
+        const metalTypeSelect = document.getElementById('metal-type');
+        metalTypeSelect.addEventListener('change', (e) => {
+            state.metalType = e.target.value;
+            applyMetalType(e.target.value);
+        });
+
+        sliderSize.addEventListener('input', (e) => {
+            state.size = parseFloat(e.target.value);
+        });
+
+        sliderX.addEventListener('input', (e) => {
+            state.offsetX = parseFloat(e.target.value);
+        });
+
+        sliderY.addEventListener('input', (e) => {
+            state.offsetY = parseFloat(e.target.value);
+        });
+
+        btnReset.addEventListener('click', () => {
+            sliderSize.value = 1;
+            sliderX.value = 0;
+            sliderY.value = 0;
+            state.size = 1;
+            state.offsetX = 0;
+            state.offsetY = 0;
+        });
+
+        // Handle window resize
+        window.addEventListener('resize', () => {
+            if (!state.isRunning) return;
+            const container = document.getElementById('canvas-container');
+            const aspect = state.videoWidth / state.videoHeight;
+
+            let cWidth = container.clientWidth;
+            let cHeight = container.clientHeight;
+
+            if (cWidth / cHeight > aspect) {
+                cWidth = cHeight * aspect;
+            } else {
+                cHeight = cWidth / aspect;
+            }
+
+            renderer.setSize(cWidth, cHeight);
+        });
+
+    </script>
+</body>
+
+</html>
